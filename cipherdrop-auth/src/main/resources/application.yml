@@ -1,0 +1,20 @@
+server:
+  port: 8085
+  shutdown: graceful
+
+spring:
+  application:
+    name: auth-service
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+
+cipherdrop:
+  security:
+    # MUST match the gateway's secret so it can validate the tokens we issue.
+    jwt-secret: cipherdrop-dev-secret-please-change-in-production
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
