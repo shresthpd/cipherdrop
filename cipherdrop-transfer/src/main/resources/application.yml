@@ -1,0 +1,78 @@
+server:
+  port: 8082
+  # Let in-flight uploads/downloads finish before the process exits.
+  shutdown: graceful
+  tomcat:
+    # Do not cap the size of raw request bodies we stream to storage.
+    max-swallow-size: -1
+
+spring:
+  application:
+    name: transfer-service
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+  # Virtual threads: cheap handling of many long-lived, blocking transfers.
+  threads:
+    virtual:
+      enabled: true
+  config:
+    import: optional:configserver:http://localhost:8888
+  rabbitmq:
+    host: localhost
+    port: 5672
+    username: guest
+    password: guest
+    template:
+      observation-enabled: true   # propagate trace context onto published messages
+
+cipherdrop:
+  metadata:
+    base-url: http://localhost:8081
+  minio:
+    endpoint: http://localhost:9000
+    access-key: cipherdrop
+    secret-key: cipherdrop123
+    bucket: cipherdrop
+
+eureka:
+  client:
+    service-url:
+      defaultZone: http://localhost:8761/eureka/
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,metrics
+  health:
+    circuitbreakers:
+      enabled: true
+  tracing:
+    sampling:
+      probability: 1.0
+  zipkin:
+    tracing:
+      endpoint: http://localhost:9411/api/v2/spans
+
+resilience4j:
+  circuitbreaker:
+    instances:
+      metadata:
+        sliding-window-size: 10
+        minimum-number-of-calls: 5
+        failure-rate-threshold: 50          # open when >=50% of calls fail
+        wait-duration-in-open-state: 10s
+        permitted-number-of-calls-in-half-open-state: 3
+        register-health-indicator: true
+        ignore-exceptions:
+          - org.springframework.web.client.HttpClientErrorException
+  retry:
+    instances:
+      metadata:
+        max-attempts: 3
+        wait-duration: 200ms
+        retry-exceptions:
+          - org.springframework.web.client.ResourceAccessException
+          - org.springframework.web.client.HttpServerErrorException
+        ignore-exceptions:
+          - org.springframework.web.client.HttpClientErrorException
