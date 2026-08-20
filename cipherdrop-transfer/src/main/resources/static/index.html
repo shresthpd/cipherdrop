@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CipherDrop</title>
+    <style>
+        :root { color-scheme: light dark; }
+        body {
+            font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+            max-width: 640px; margin: 3rem auto; padding: 0 1rem; line-height: 1.5;
+        }
+        h1 { margin-bottom: 0.25rem; }
+        .tag { color: #888; margin-top: 0; }
+        .card { border: 1px solid #8884; border-radius: 12px; padding: 1.5rem; margin-top: 1.5rem; }
+        input[type=file] { width: 100%; }
+        input[type=email], input[type=password] {
+            width: 100%; padding: 0.55rem; margin-top: 0.4rem; border-radius: 8px;
+            border: 1px solid #8886; background: transparent; color: inherit; box-sizing: border-box;
+        }
+        label.field { display: block; margin-top: 0.75rem; font-size: 0.9rem; font-weight: 600; }
+        button {
+            margin-top: 1rem; padding: 0.6rem 1.2rem; border-radius: 8px;
+            border: none; background: #4f46e5; color: white; font-size: 1rem; cursor: pointer;
+        }
+        button.link { background: none; color: #4f46e5; padding: 0; margin: 0; font-size: 0.85rem; text-decoration: underline; }
+        button:disabled { opacity: 0.5; cursor: default; }
+        .link-box {
+            margin-top: 1rem; padding: 0.75rem; border-radius: 8px; background: #8881;
+            word-break: break-all; font-family: ui-monospace, monospace; font-size: 0.85rem;
+        }
+        .muted { color: #888; font-size: 0.85rem; }
+        .status { margin-top: 1rem; font-weight: 600; }
+        .err { color: #dc2626; }
+        .row { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+        .who { font-size: 0.9rem; color: #888; }
+        .hidden { display: none; }
+    </style>
+</head>
+<body>
+    <h1>🔐 CipherDrop</h1>
+    <p class="tag">Zero-knowledge file transfer that burns after reading.</p>
+
+    <!-- Login / register -->
+    <div class="card" id="authCard">
+        <div class="row">
+            <strong id="authTitle">Sign in to send a file</strong>
+            <button class="link" id="toggleMode">Need an account? Register</button>
+        </div>
+        <label class="field" for="email">Email</label>
+        <input type="email" id="email" placeholder="you@example.com" autocomplete="username">
+        <label class="field" for="password">Password</label>
+        <input type="password" id="password" placeholder="at least 6 characters" autocomplete="current-password">
+        <button id="authBtn">Sign in</button>
+        <div class="status" id="authStatus"></div>
+    </div>
+
+    <!-- Upload (shown once logged in) -->
+    <div class="card hidden" id="uploadCard">
+        <div class="row">
+            <span class="who">Signed in as <strong id="whoEmail"></strong></span>
+            <button class="link" id="logout">Sign out</button>
+        </div>
+        <label class="field" for="file">Choose a file to send</label>
+        <input type="file" id="file">
+        <button id="send" disabled>Encrypt &amp; upload</button>
+        <div class="status" id="status"></div>
+        <div id="result" style="display:none">
+            <p class="muted">Share this link. It works exactly once, then the file is destroyed.
+               You'll get an email at <strong id="notifyWho"></strong> when it's downloaded.</p>
+            <div class="link-box" id="link"></div>
+            <button id="copy">Copy link</button>
+        </div>
+    </div>
+
+    <script src="/vendor/sodium.js"></script>
+    <script src="/cipherdrop.js"></script>
+    <script>
+        const $ = (id) => document.getElementById(id);
+        let mode = "login"; // or "register"
+
+        // --- session ---
+        function session() {
+            try { return JSON.parse(localStorage.getItem("cipherdrop.session")); } catch (e) { return null; }
+        }
+        function setSession(s) { localStorage.setItem("cipherdrop.session", JSON.stringify(s)); }
+        function clearSession() { localStorage.removeItem("cipherdrop.session"); }
+
+        function render() {
+            const s = session();
+            if (s && s.token) {
+                $("authCard").classList.add("hidden");
+                $("uploadCard").classList.remove("hidden");
+                $("whoEmail").textContent = s.email;
+                $("notifyWho").textContent = s.email;
+            } else {
+                $("authCard").classList.remove("hidden");
+                $("uploadCard").classList.add("hidden");
+            }
+        }
+
+        // --- auth ---
+        $("toggleMode").addEventListener("click", () => {
+            mode = mode === "login" ? "register" : "login";
+            $("authTitle").textContent = mode === "login" ? "Sign in to send a file" : "Create an account";
+            $("authBtn").textContent = mode === "login" ? "Sign in" : "Register";
+            $("toggleMode").textContent = mode === "login" ? "Need an account? Register" : "Have an account? Sign in";
+            $("authStatus").textContent = "";
+        });
+
+        $("authBtn").addEventListener("click", async () => {
+            const email = $("email").value.trim();
+            const password = $("password").value;
+            if (!email || !password) { authError("Enter an email and password."); return; }
+            $("authBtn").disabled = true;
+            $("authStatus").className = "status";
+            $("authStatus").textContent = mode === "login" ? "Signing in…" : "Creating account…";
+            try {
+                const resp = await fetch("/auth/" + mode, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ email, password })
+                });
+                const data = await resp.json().catch(() => ({}));
+                if (!resp.ok) throw new Error(data.detail || ("Failed (HTTP " + resp.status + ")"));
+                setSession({ token: data.token, email: data.email });
+                $("authStatus").textContent = "";
+                render();
+            } catch (e) {
+                authError(e.message);
+            } finally {
+                $("authBtn").disabled = false;
+            }
+        });
+
+        function authError(msg) {
+            $("authStatus").className = "status err";
+            $("authStatus").textContent = "❌ " + msg;
+        }
+
+        $("logout").addEventListener("click", () => { clearSession(); render(); });
+
+        // --- upload ---
+        sodium.ready.then(() => { $("send").disabled = !$("file").files.length; });
+        $("file").addEventListener("change", () => {
+            $("send").disabled = !$("file").files.length;
+            $("result").style.display = "none";
+            $("status").textContent = "";
+        });
+
+        $("send").addEventListener("click", async () => {
+            const file = $("file").files[0];
+            const s = session();
+            if (!file || !s) return;
+            $("send").disabled = true;
+            $("status").className = "status";
+            $("status").textContent = "Encrypting and uploading…";
+            try {
+                const { link } = await window.CipherDrop.encryptAndUpload(file, {
+                    authToken: s.token,
+                    notifyEmail: s.email
+                });
+                $("link").textContent = link;
+                $("result").style.display = "block";
+                $("status").textContent = "✅ Done — the file is encrypted on the server.";
+            } catch (e) {
+                if (String(e.message).indexOf("401") >= 0) {
+                    clearSession(); render();
+                    authError("Your session expired — please sign in again.");
+                } else {
+                    $("status").className = "status err";
+                    $("status").textContent = "❌ " + e.message;
+                }
+            } finally {
+                $("send").disabled = false;
+            }
+        });
+
+        $("copy").addEventListener("click", () => {
+            navigator.clipboard.writeText($("link").textContent);
+            $("copy").textContent = "Copied!";
+            setTimeout(() => ($("copy").textContent = "Copy link"), 1500);
+        });
+
+        render();
+    </script>
+</body>
+</html>
