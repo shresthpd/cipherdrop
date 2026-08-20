@@ -1,0 +1,62 @@
+server:
+  port: 8081
+  shutdown: graceful
+
+spring:
+  application:
+    name: metadata-service
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+
+  # Pull shared config from the config server when it is up, but still boot
+  # standalone if it is not (the 'optional:' prefix).
+  config:
+    import: optional:configserver:http://localhost:8888
+
+  datasource:
+    url: jdbc:mysql://localhost:3307/cipherdrop?useSSL=false&allowPublicKeyRetrieval=true&connectionTimeZone=UTC
+    username: cipherdrop
+    password: cipherdrop
+
+  jpa:
+    hibernate:
+      ddl-auto: none
+    open-in-view: false
+    properties:
+      hibernate:
+        format_sql: true
+
+  flyway:
+    enabled: true
+
+  rabbitmq:
+    host: localhost
+    port: 5672
+    username: guest
+    password: guest
+    template:
+      observation-enabled: true   # propagate trace context onto published messages
+
+# CipherDrop settings
+cipherdrop:
+  ttl-hours: 24
+  # Delay before self-destruct, in ms. Should match ttl-hours (24h) in prod;
+  # override to a few seconds to exercise the expiry path in tests.
+  ttl-millis: 86400000
+
+eureka:
+  client:
+    service-url:
+      defaultZone: http://localhost:8761/eureka/
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,metrics
+  tracing:
+    sampling:
+      probability: 1.0          # sample every request in dev
+  zipkin:
+    tracing:
+      endpoint: http://localhost:9411/api/v2/spans
