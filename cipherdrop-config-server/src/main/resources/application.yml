@@ -1,0 +1,15 @@
+server:
+  port: 8888
+
+spring:
+  application:
+    name: config-server
+  profiles:
+    # 'native' serves configuration from the classpath instead of a git repo,
+    # which keeps local development self-contained.
+    active: native
+  cloud:
+    config:
+      server:
+        native:
+          search-locations: classpath:/config

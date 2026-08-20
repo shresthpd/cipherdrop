@@ -1,0 +1,13 @@
+# Shared configuration served to every CipherDrop service that imports the
+# config server. Service-specific files (e.g. metadata-service.yml) can be added
+# here later; values below apply to all services as defaults.
+eureka:
+  client:
+    service-url:
+      defaultZone: http://localhost:8761/eureka/
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
