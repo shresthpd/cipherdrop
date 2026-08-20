@@ -1,0 +1,74 @@
+# CipherDrop local infrastructure.
+# Phase 0 needs PostgreSQL for the Metadata Service; RabbitMQ, MinIO and Zipkin
+# are included now so later phases (5 = shredder/RabbitMQ, 8 = tracing) need no
+# compose changes. The RabbitMQ delayed-message plugin is added in Phase 5.
+services:
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: cipherdrop
+      MYSQL_USER: cipherdrop
+      MYSQL_PASSWORD: cipherdrop
+      MYSQL_ROOT_PASSWORD: cipherdrop
+    ports:
+      - "3307:3306"    # host 3307 -> container 3306 (avoids clashing with local MySQL on 3306)
+    volumes:
+      - mysqldata:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-ucipherdrop", "-pcipherdrop"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+
+  rabbitmq:
+    image: rabbitmq:3.13-management
+    # Run as root and keep data on the container's own filesystem (no named
+    # volume). On Docker Desktop for Windows the volume filesystem reports
+    # permissions Erlang rejects (eacces on .erlang.cookie and mnesia files);
+    # the overlay fs behaves correctly. Pre-create the cookie at 0600 so Erlang
+    # accepts it. Data is not persisted across recreates, which is fine for dev.
+    user: root
+    ports:
+      - "5672:5672"    # AMQP
+      - "15672:15672"  # management UI (guest/guest)
+    entrypoint:
+      - /bin/bash
+      - -c
+      - "printf 'cipherdropsecretcookie' > /var/lib/rabbitmq/.erlang.cookie; chmod 600 /var/lib/rabbitmq/.erlang.cookie; exec docker-entrypoint.sh rabbitmq-server"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+
+  redis:
+    image: redis:7
+    ports:
+      - "6379:6379"    # gateway rate-limiter backing store
+
+  minio:
+    image: minio/minio
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: cipherdrop
+      MINIO_ROOT_PASSWORD: cipherdrop123
+    ports:
+      - "9000:9000"    # S3 API
+      - "9001:9001"    # console
+    volumes:
+      - miniodata:/data
+
+  zipkin:
+    image: openzipkin/zipkin
+    ports:
+      - "9411:9411"
+
+  mailpit:
+    image: axllent/mailpit
+    ports:
+      - "1025:1025"    # SMTP (Notification Service sends here)
+      - "8025:8025"    # web UI + REST API to inspect captured mail
+
+volumes:
+  mysqldata:
+  miniodata:
