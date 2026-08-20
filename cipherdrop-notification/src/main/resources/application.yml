@@ -1,0 +1,62 @@
+server:
+  port: 8084
+  shutdown: graceful
+
+spring:
+  application:
+    name: notification-service
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+  config:
+    import: optional:configserver:http://localhost:8888
+  rabbitmq:
+    host: localhost
+    port: 5672
+    username: guest
+    password: guest
+    listener:
+      simple:
+        observation-enabled: true   # continue the trace from the producing service
+        retry:
+          enabled: true
+          max-attempts: 3
+          initial-interval: 1s
+        default-requeue-rejected: false
+  mail:
+    # Gmail SMTP. Set MAIL_USERNAME + MAIL_PASSWORD (a Google App Password) in
+    # the environment. To go back to the Mailpit dev catcher, set
+    # MAIL_HOST=localhost and MAIL_PORT=1025.
+    host: ${MAIL_HOST:smtp.gmail.com}
+    port: ${MAIL_PORT:587}
+    username: ${MAIL_USERNAME:}
+    password: ${MAIL_PASSWORD:}
+    properties:
+      mail.smtp.auth: ${MAIL_AUTH:true}
+      mail.smtp.starttls.enable: ${MAIL_STARTTLS:true}
+      mail.smtp.connectiontimeout: 10000
+      mail.smtp.timeout: 10000
+      mail.smtp.writetimeout: 10000
+
+cipherdrop:
+  notification:
+    # Gmail requires the From to be the authenticated account.
+    from: ${MAIL_USERNAME:no-reply@cipherdrop.local}
+    # Fallback recipient if a file has no uploader email attached.
+    recipient: ${MAIL_USERNAME:sender@example.com}
+
+eureka:
+  client:
+    service-url:
+      defaultZone: http://localhost:8761/eureka/
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,metrics
+  tracing:
+    sampling:
+      probability: 1.0
+  zipkin:
+    tracing:
+      endpoint: http://localhost:9411/api/v2/spans
