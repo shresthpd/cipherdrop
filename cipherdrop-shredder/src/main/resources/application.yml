@@ -1,0 +1,55 @@
+server:
+  port: 8083
+  shutdown: graceful
+
+spring:
+  application:
+    name: shredder-service
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+  config:
+    import: optional:configserver:http://localhost:8888
+  rabbitmq:
+    host: localhost
+    port: 5672
+    username: guest
+    password: guest
+    listener:
+      simple:
+        observation-enabled: true   # continue the trace from the producing service
+        retry:
+          enabled: true
+          max-attempts: 3
+          initial-interval: 1s
+        # After retries are exhausted, drop the message (don't requeue-loop);
+        # the reconciliation sweep is the backstop.
+        default-requeue-rejected: false
+
+cipherdrop:
+  metadata:
+    base-url: http://localhost:8081
+  minio:
+    endpoint: http://localhost:9000
+    access-key: cipherdrop
+    secret-key: cipherdrop123
+    bucket: cipherdrop
+  sweeper:
+    initial-delay-ms: 3600000   # 1h after startup
+    interval-ms: 3600000        # then hourly
+
+eureka:
+  client:
+    service-url:
+      defaultZone: http://localhost:8761/eureka/
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,metrics
+  tracing:
+    sampling:
+      probability: 1.0
+  zipkin:
+    tracing:
+      endpoint: http://localhost:9411/api/v2/spans
